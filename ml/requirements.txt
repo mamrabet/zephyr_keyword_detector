@@ -1,11 +1,26 @@
+# Core DSP, audio I/O & visualization
 numpy
 scipy
 sounddevice
 soundfile
 scikit-learn
 matplotlib
+requests
 pyserial
+
+# ML training & model inspection
 tensorflow
 torch
 netron
+
+# PyTorch -> ONNX -> TFLite export pipeline (Windows-compatible)
+onnx
+onnxscript
+onnx2tf
+tf-keras
+onnx-graphsurgeon
+sng4onnx
+psutil
+ai-edge-litert
+
 requests
