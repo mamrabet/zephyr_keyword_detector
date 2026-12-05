@@ -8,3 +8,4 @@ pyserial
 tensorflow
 torch
 netron
+requests
