@@ -1,0 +1,27 @@
+{
+  "audio": {
+    "sample_rate_hz": 16000,
+    "clip_duration_s": 1.0,
+    "num_samples": 16000
+  },
+  "dsp": {
+    "fft_size": 512,
+    "hop_length": 256,
+    "num_frames": 61,
+    "num_mel_bins": 32,
+    "f_min_hz": 80.0,
+    "f_max_hz": 7600.0,
+    "log_epsilon": 1e-6
+  },
+  "classes": [
+    "blue",
+    "green",
+    "red",
+    "off",
+    "unknown",
+    "silence"
+  ],
+  "inference": {
+    "confidence_threshold": 0.75
+  }
+}

@@ -1,0 +1,10 @@
+numpy
+scipy
+sounddevice
+soundfile
+scikit-learn
+matplotlib
+pyserial
+tensorflow
+torch
+netron
