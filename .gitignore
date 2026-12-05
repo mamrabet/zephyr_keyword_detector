@@ -1,0 +1,9 @@
+build/
+ml/data/
+.venv/
+__pycache__/
+.vscode/settings.json
+*.pyc
+*.keras
+*.pt
+*.onnx
