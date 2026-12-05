@@ -1,0 +1,16 @@
+/* 1. The root node is "/" — use it to add or extend top-level nodes like aliases */
+/ {
+    aliases {
+        /* Syntax: alias-name = &existing_node_label; */
+        kws-led-red = &red_led;
+        kws-led-green = &green_led;
+        kws-led-blue = &blue_led;
+    };
+};
+
+/* 2. To modify an existing hardware peripheral from the board's base .dts,
+ *    reference it by its label with "&" at the top level: */
+&flexcomm4_lpuart4 {
+    status = "okay";            /* String property: "okay" enables it, "disabled" turns it off */
+    current-speed = <115200>;   /* Integer property: always wrapped in angle brackets < > */
+};

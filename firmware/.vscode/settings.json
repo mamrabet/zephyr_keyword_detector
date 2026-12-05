@@ -1,0 +1,15 @@
+{
+  "zephyr-workbench.build.configurations": [
+    {
+      "name": "primary",
+      "board": "frdm_mcxn947/mcxn947/cpu0",
+      "active": "true"
+    }
+  ],
+  "zephyr-workbench.westWorkspace": "${workspaceFolder}/../../../../../../../../zephyrproject",
+  "zephyr-workbench.toolchain": "zephyr",
+  "zephyr-workbench.sdk": "${workspaceFolder}/../../../../../../../../Zephyr_SDK/zephyr-sdk-1.0.1",
+  "zephyr-workbench.intellisense.provider": "cpptools",
+  "cmake.configureOnOpen": false,
+  "cmake.enableAutomaticKitScan": false
+}
