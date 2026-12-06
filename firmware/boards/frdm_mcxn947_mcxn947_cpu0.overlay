@@ -1,16 +1,19 @@
-/* 1. The root node is "/" — use it to add or extend top-level nodes like aliases */
+/*
+ * Custom Devicetree overlay for NXP FRDM-MCXN947 (CPU0).
+ * Merged automatically on top of Zephyr's base frdm_mcxn947_mcxn947_cpu0.dts.
+ */
+
 / {
-    aliases {
-        /* Syntax: alias-name = &existing_node_label; */
-        kws-led-red = &red_led;
-        kws-led-green = &green_led;
-        kws-led-blue = &blue_led;
-    };
+	aliases {
+		/* Semantic aliases for the onboard active-low RGB LED triad. */
+		kws-led-red = &red_led;
+		kws-led-green = &green_led;
+		kws-led-blue = &blue_led;
+	};
 };
 
-/* 2. To modify an existing hardware peripheral from the board's base .dts,
- *    reference it by its label with "&" at the top level: */
+/* Primary serial console wired to the onboard MCU-Link USB Virtual COM port. */
 &flexcomm4_lpuart4 {
-    status = "okay";            /* String property: "okay" enables it, "disabled" turns it off */
-    current-speed = <115200>;   /* Integer property: always wrapped in angle brackets < > */
+	status = "okay";
+	current-speed = <921600>; /* 921600 baud transfers a 1s (32 KB) PCM frame in ~350 ms. */
 };

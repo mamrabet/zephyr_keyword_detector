@@ -13,6 +13,7 @@ target_sources(app PRIVATE
     src/led_ctrl.c
     src/dsp_features.c
     src/inference.cpp
+    src/audio_source.c
 )
 
 # 5. Include Generated Headers Directly
