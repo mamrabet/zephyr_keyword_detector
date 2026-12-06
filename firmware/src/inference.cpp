@@ -6,18 +6,27 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
+#include <tensorflow/lite/micro/kernels/neutron/neutron.h>
 #include "tensorflow/lite/micro/micro_interpreter.h"
 #include "tensorflow/lite/micro/micro_mutable_op_resolver.h"
 #include "tensorflow/lite/schema/schema_generated.h"
+#if defined(CONFIG_TFLM_NXP_NEUTRON)
+#include "tensorflow/lite/micro/kernels/neutron/neutron.h"
+#endif
 
 #include "model_config.h"
 
 /*
- * Swap this single #include to benchmark TensorFlow/Keras vs. PyTorch on-chip:
- *   #include "model_tf_data.h"     (winner: 27.6 KB arena, 38.2 ms, 91.5% INT8 acc)
- *   #include "model_torch_data.h"  (38.9 KB arena due to extra PAD op, 38.5 ms)
+ * Swap CONFIG_TFLM_NXP_NEUTRON in prj.conf to benchmark CPU vs. NPU on-chip:
+ *   #include "model_npu_data.h"    (eIQ Neutron NPU: 15/16 ops offloaded!)
+ *   #include "model_tf_data.h"     (M33 CPU CMSIS-NN: 27.6 KB arena, 38-46 ms)
+ *   #include "model_torch_data.h"  (M33 CPU CMSIS-NN: 38.9 KB arena, 38.5 ms)
  */
+#if defined(CONFIG_TFLM_NXP_NEUTRON)
+#include "model_npu_data.h"
+#else
 #include "model_tf_data.h"
+#endif
 
 LOG_MODULE_REGISTER(inference, LOG_LEVEL_INF);
 
@@ -28,7 +37,7 @@ constexpr size_t kTensorArenaSize = 64 * 1024;
 alignas(16) uint8_t tensor_arena[kTensorArenaSize];
 
 /* Static op resolver & interpreter pointer (lifetime = entire program). */
-tflite::MicroMutableOpResolver<10> op_resolver;
+tflite::MicroMutableOpResolver<11> op_resolver;
 tflite::MicroInterpreter *interpreter = nullptr;
 
 } /* namespace */
@@ -54,6 +63,15 @@ int inference_init(void)
 	if (op_resolver.AddQuantize() != kTfLiteOk) return -EINVAL;
 	if (op_resolver.AddDequantize() != kTfLiteOk) return -EINVAL;
 	if (op_resolver.AddPad() != kTfLiteOk) return -EINVAL;
+#if defined(CONFIG_TFLM_NXP_NEUTRON)
+	/* Register NXP's custom NeutronGraph operator to offload subgraphs to the NPU. */
+	if (op_resolver.AddCustom(tflite::GetString_NEUTRON_GRAPH(),
+				  tflite::Register_NEUTRON_GRAPH()) != kTfLiteOk) {
+		return -EINVAL;
+	}
+#endif
+	op_resolver.AddCustom(tflite::GetString_NEUTRON_GRAPH(),
+                      tflite::Register_NEUTRON_GRAPH());
 
 	static tflite::MicroInterpreter static_interpreter(
 		model, op_resolver, tensor_arena, kTensorArenaSize);

@@ -369,6 +369,16 @@ def main() -> int:
             export_tflite_to_c_header(
                 res, C_HEADERS_DIR / "model_tf_data.h", "KWS_MODEL_TF_DATA_H_"
             )
+            # If the Neutron NPU-compiled variant exists, export it with identical I/O quant params.
+            npu_path = DIRECTORY_ML_ARTIFACTS / "kws_tf_npu.tflite"
+            if npu_path.exists():
+                npu_res = dict(res, path=npu_path, name=npu_path.stem)
+                export_tflite_to_c_header(
+                    npu_res, C_HEADERS_DIR / "model_npu_data.h", "KWS_MODEL_NPU_DATA_H_"
+                )
+                print(
+                    f"Exported NPU C header: model_npu_data.h ({npu_path.stat().st_size / 1024:.2f} KB)"
+                )
         elif "torch" in str(res["name"]):
             export_tflite_to_c_header(
                 res, C_HEADERS_DIR / "model_torch_data.h", "KWS_MODEL_TORCH_DATA_H_"
