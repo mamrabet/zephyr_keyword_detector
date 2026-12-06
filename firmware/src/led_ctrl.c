@@ -1,64 +1,80 @@
-#include <zephyr/kernel.h>
-#include <zephyr/drivers/gpio.h>
-#include <zephyr/logging/log.h>
 #include "led_ctrl.h"
 
-#define SLEEP_TIME_MS   1000
-#define RED_LED DT_ALIAS(kws_led_red)
-#define GREEN_LED DT_ALIAS(kws_led_green)
-#define BLUE_LED DT_ALIAS(kws_led_blue)
+#include <errno.h>
 
-static const struct gpio_dt_spec red_led = GPIO_DT_SPEC_GET(RED_LED, gpios);
-static const struct gpio_dt_spec green_led = GPIO_DT_SPEC_GET(GREEN_LED, gpios);
-static const struct gpio_dt_spec blue_led = GPIO_DT_SPEC_GET(BLUE_LED, gpios);
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/logging/log.h>
 
-LOG_MODULE_REGISTER(app, LOG_LEVEL_DBG);
+LOG_MODULE_REGISTER(led_ctrl, LOG_LEVEL_INF);
 
-void cycle_led(void){
+/* Pull GPIO port, pin, and active-low flags from our custom Devicetree overlay aliases. */
+static const struct gpio_dt_spec red_led   = GPIO_DT_SPEC_GET(DT_ALIAS(kws_led_red), gpios);
+static const struct gpio_dt_spec green_led = GPIO_DT_SPEC_GET(DT_ALIAS(kws_led_green), gpios);
+static const struct gpio_dt_spec blue_led  = GPIO_DT_SPEC_GET(DT_ALIAS(kws_led_blue), gpios);
 
-    int ret;
+int led_ctrl_init(void)
+{
+	int ret;
 
-	if (!gpio_is_ready_dt(&red_led) || !gpio_is_ready_dt(&blue_led) || !gpio_is_ready_dt(&green_led)  ) {
-        LOG_ERR("LEDs not ready!");
-		return;
+	if (!gpio_is_ready_dt(&red_led) || !gpio_is_ready_dt(&blue_led) ||
+	    !gpio_is_ready_dt(&green_led)) {
+		LOG_ERR("RGB LED GPIO devices not ready");
+		return -ENODEV;
 	}
 
-	ret = gpio_pin_configure_dt(&red_led, GPIO_OUTPUT_INACTIVE );
+	/* Configure all channels logically OFF (Zephyr handles GPIO_ACTIVE_LOW automatically). */
+	ret = gpio_pin_configure_dt(&red_led, GPIO_OUTPUT_INACTIVE);
 	if (ret < 0) {
-        LOG_ERR("Error configuring RED led!");
-		return;
+		LOG_ERR("Failed to configure RED LED (err %d)", ret);
+		return ret;
 	}
-    ret = gpio_pin_configure_dt(&blue_led, GPIO_OUTPUT_INACTIVE );
+
+	ret = gpio_pin_configure_dt(&green_led, GPIO_OUTPUT_INACTIVE);
 	if (ret < 0) {
-        LOG_ERR("Error configuring BLUE led!");
-		return ;
+		LOG_ERR("Failed to configure GREEN LED (err %d)", ret);
+		return ret;
 	}
-    ret = gpio_pin_configure_dt(&green_led, GPIO_OUTPUT_INACTIVE );
+
+	ret = gpio_pin_configure_dt(&blue_led, GPIO_OUTPUT_INACTIVE);
 	if (ret < 0) {
-        LOG_ERR("Error configuring GREEN led!");
-		return;
-	}
-    
-    
-    while (1) {
-        gpio_pin_set_dt(&red_led, 1);
-        LOG_INF("RED Led is ON");
-        k_msleep(SLEEP_TIME_MS);
-        gpio_pin_set_dt(&red_led, 0);
-        gpio_pin_set_dt(&blue_led, 1);
-        LOG_INF("BLUE Led is ON");
-        k_msleep(SLEEP_TIME_MS);
-        gpio_pin_set_dt(&blue_led, 0);
-        gpio_pin_set_dt(&green_led, 1);
-        LOG_INF("GREEN Led is ON");
-        k_msleep(SLEEP_TIME_MS);
-        gpio_pin_set_dt(&green_led, 0);
-        k_msleep(SLEEP_TIME_MS);
-        LOG_INF("LED is OFF"); 
-
-		
+		LOG_ERR("Failed to configure BLUE LED (err %d)", ret);
+		return ret;
 	}
 
+	return 0;
+}
 
+int led_ctrl_set(enum led_color color)
+{
+	int r = (color == LED_COLOR_RED)   ? 1 : 0;
+	int g = (color == LED_COLOR_GREEN) ? 1 : 0;
+	int b = (color == LED_COLOR_BLUE)  ? 1 : 0;
 
+	int ret = gpio_pin_set_dt(&red_led, r);
+	if (ret < 0) {
+		return ret;
+	}
+
+	ret = gpio_pin_set_dt(&green_led, g);
+	if (ret < 0) {
+		return ret;
+	}
+
+	return gpio_pin_set_dt(&blue_led, b);
+}
+
+const char *led_ctrl_color_name(enum led_color color)
+{
+	switch (color) {
+	case LED_COLOR_OFF:
+		return "off";
+	case LED_COLOR_RED:
+		return "red";
+	case LED_COLOR_GREEN:
+		return "green";
+	case LED_COLOR_BLUE:
+		return "blue";
+	default:
+		return "unknown";
+	}
 }

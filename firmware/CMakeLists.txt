@@ -5,13 +5,14 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
 # 3. Name your project 
-project(keyword_detector LANGUAGES C)
+project(keyword_detector LANGUAGES C CXX)
 
 # 4. Tell Zephyr which .c files belong to your app
 target_sources(app PRIVATE
     src/main.c
     src/led_ctrl.c
     src/dsp_features.c
+    src/inference.cpp
 )
 
 # 5. Include Generated Headers Directly
