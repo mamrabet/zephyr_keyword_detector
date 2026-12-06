@@ -11,4 +11,10 @@ project(keyword_detector LANGUAGES C)
 target_sources(app PRIVATE
     src/main.c
     src/led_ctrl.c
+    src/dsp_features.c
+)
+
+# 5. Include Generated Headers Directly
+target_include_directories(app PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ml/artifacts/c_headers
 )
