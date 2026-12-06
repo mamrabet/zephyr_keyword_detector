@@ -7,12 +7,12 @@ End-to-end Edge AI keyword spotter (**"blue"**, **"green"**, **"red"**, **"off"*
 ## System Architecture
 
 ```text
-PC Mic / .wav (16 kHz, int16 PCM, 200 ms chunks = 6.4 KB)
+PC Mic / .wav (16 kHz, int16 PCM, 100 ms chunks = 3.2 KB @ 10 Hz)
    │  Framed Binary UART @ 921600 baud: [0xAA, 0x55 | len | PCM | sum16]
    ▼
 FRDM-MCXN947 (Zephyr RTOS, Dual Cortex-M33 @ 150 MHz + eIQ Neutron NPU)
    ├── audio_source.c  : UART RX ISR → 8 KB ring_buf → semaphore wakeup (swappable for I2S mic)
-   ├── main.c          : 1.0 s sliding window (200 ms hop) + 2-frame probability smoother + 1.0 s cooldown
+   ├── main.c          : 1.0 s sliding window (100 ms hop, 10 Hz) + 2-frame smoother + 1.0 s cooldown
    ├── dsp_features.c  : CMSIS-DSP 512-pt rFFT + sparse 32-band Mel + log → 61×32 int8 (~21.3 ms)
    ├── inference.cpp   : TFLite Micro + eIQ Neutron NPU (15/16 ops offloaded, 1.20 ms!)
    └── led_ctrl.c      : Confidence-gated onboard RGB LED control
@@ -41,8 +41,8 @@ Identical 5,286-parameter baseline DS-CNN trained on 1,800 balanced clips (300/c
 | Metric | **TensorFlow / Keras (INT8)** *(Selected)* | PyTorch → ONNX → `onnx2tf` (INT8) |
 | :--- | :---: | :---: |
 | FP32 Test Accuracy | 89.95% | **90.48%** |
-| **INT8 Test Accuracy** | **91.53%** *(91.01% / **91.55% Macro-F1** w/ SpecAugment)* | 88.89% |
-| **INT8 Macro-F1** | **89.66%** *(**91.55%** w/ SpecAugment)* | 85.24% |
+| **INT8 Test Accuracy** | **92.12%** *(multi-voice enriched + SpecAug)* | 88.89% *(75.1% on multi-speaker)* |
+| **INT8 Macro-F1** | **91.56%** *(multi-voice enriched + SpecAug)* | 85.24% *(64.2% on multi-speaker)* |
 | `.tflite` Flash Size | 18.10 KB *(23.13 KB w/ wider DS-Block 2)* | **17.45 KB** |
 | **On-Chip Tensor Arena RAM** | **`27,636 B` (27.0 KB)** | `38,948 B` (38.0 KB — extra `PAD` op) |
 | **On-Chip Latency (CMSIS-NN)** | **`38.2 ms`** | `38.5 ms` |
@@ -132,4 +132,5 @@ python ml\host\stream_audio.py --port COMx --file ml\data\processed\test\red\red
 - [x] **Phase 5:** Live Push-to-Talk USB serial streaming & RGB LED control
 - [x] **Bonus A:** Continuous hands-free sliding-window streaming with 2-frame probability smoothing & SpecAugment
 - [x] **Bonus B:** NXP eIQ Neutron NPU acceleration & CPU vs. NPU benchmark (**`1.20 ms` — `393×` speedup!**)
-- [ ] **Bonus C:** Hardware I2S/PDM MEMS microphone drop-in (`audio_source.c` swap)
+- [x] **Bonus C:** Model accuracy & live tuning (multi-voice `edge-tts` + MSWC, PC-mic `unknown`, **`92.12%`** INT8 acc, **10 Hz `100 ms` NPU hop**)
+- [ ] **Bonus D:** Hardware I2S/PDM MEMS microphone drop-in (`audio_source.c` swap)

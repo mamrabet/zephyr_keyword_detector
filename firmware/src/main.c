@@ -13,10 +13,10 @@
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
-/* 200 ms sliding-window hop (5 inferences/sec; ~68 ms compute leaves 132 ms UART margin). */
-#define KWS_CHUNK_SAMPLES   3200u
-#define KWS_AVG_WINDOW      2     /* Average probabilities over last 2 hops (400 ms) */
-#define KWS_COOLDOWN_HOPS   5     /* 5 x 200 ms = 1.0 s refractory period after trigger */
+/* 100 ms sliding-window hop (10 Hz; NPU total compute ~22.5 ms leaves 77.5 ms UART margin). */
+#define KWS_CHUNK_SAMPLES   1600u
+#define KWS_AVG_WINDOW      2     /* Average probabilities over last 2 hops (200 ms) */
+#define KWS_COOLDOWN_HOPS   10    /* 10 x 100 ms = 1.0 s refractory period after trigger */
 
 /* Keep large audio/ML buffers in static BSS, never on the RTOS thread stack. */
 static int16_t pcm_buf[KWS_NUM_SAMPLES];
@@ -51,7 +51,7 @@ int main(void)
 		return status;
 	}
 
-	LOG_INF("FRDM-MCXN947 Keyword Detector ready (100 ms hop, 3-frame avg, arena=%zu B).",
+	LOG_INF("FRDM-MCXN947 Keyword Detector ready (100 ms hop, 2-frame avg, arena=%zu B).",
 		inference_arena_used_bytes());
 
 	int hist_idx = 0;

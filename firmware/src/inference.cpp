@@ -37,7 +37,7 @@ constexpr size_t kTensorArenaSize = 64 * 1024;
 alignas(16) uint8_t tensor_arena[kTensorArenaSize];
 
 /* Static op resolver & interpreter pointer (lifetime = entire program). */
-tflite::MicroMutableOpResolver<11> op_resolver;
+tflite::MicroMutableOpResolver<12> op_resolver;
 tflite::MicroInterpreter *interpreter = nullptr;
 
 } /* namespace */

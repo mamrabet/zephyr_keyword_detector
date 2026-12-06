@@ -26,7 +26,7 @@ JSON_PATH = PARENT_ML_FOLDER / "config.json"
 SYNC_BYTES = b"\xaa\x55"
 DEFAULT_BAUD = 921600
 CHUNK_SAMPLES = (
-    3200  # 200 ms @ 16 kHz (matches KWS_CHUNK_SAMPLES in firmware/src/main.c).
+    1600  # 100 ms @ 16 kHz (matches KWS_CHUNK_SAMPLES in firmware/src/main.c).
 )
 
 

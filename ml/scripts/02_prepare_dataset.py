@@ -12,6 +12,7 @@ from sklearn.model_selection import train_test_split
 
 PARENT_ML_FOLDER = Path(__file__).resolve().parents[1]
 RAW_CUSTOM_DIR = PARENT_ML_FOLDER / "data" / "raw_custom"
+RAW_ENRICHED_DIR = PARENT_ML_FOLDER / "data" / "raw_enriched"
 DOWNLOAD_DIR = PARENT_ML_FOLDER / "data" / "speech_commands"
 PROCESSED_DIR = PARENT_ML_FOLDER / "data" / "processed"
 URL = "http://download.tensorflow.org/data/speech_commands_v0.02.tar.gz"
@@ -159,6 +160,9 @@ def main() -> int:
         # 1. Gather raw fixed-length int16 clips for this class.
         if cls in ("blue", "green", "red"):
             wav_paths = sorted((RAW_CUSTOM_DIR / cls).glob("*.wav"))
+            enriched_dir = RAW_ENRICHED_DIR / cls
+            if enriched_dir.exists():
+                wav_paths.extend(sorted(enriched_dir.glob("*.wav")))
             if len(wav_paths) < 10:
                 print(
                     f"Error: expected >=10 recordings in {RAW_CUSTOM_DIR / cls}, found {len(wav_paths)}",
@@ -171,9 +175,12 @@ def main() -> int:
         elif cls == "off":
             wav_paths = sorted((DOWNLOAD_DIR / "off").glob("*.wav"))
             random.shuffle(wav_paths)
+            wav_paths = wav_paths[:MAX_PUBLIC_CLIPS]
+            enriched_dir = RAW_ENRICHED_DIR / "off"
+            if enriched_dir.exists():
+                wav_paths.extend(sorted(enriched_dir.glob("*.wav")))
             raw_clips = [
-                load_fixed_length(p, sample_rate_hz, num_samples)
-                for p in wav_paths[:MAX_PUBLIC_CLIPS]
+                load_fixed_length(p, sample_rate_hz, num_samples) for p in wav_paths
             ]
         elif cls == "unknown":
             per_word = MAX_PUBLIC_CLIPS // len(UNKNOWN_WORDS)
@@ -182,6 +189,10 @@ def main() -> int:
                 word_paths = sorted((DOWNLOAD_DIR / word).glob("*.wav"))
                 random.shuffle(word_paths)
                 wav_paths.extend(word_paths[:per_word])
+            # Include user's own PC-mic "unknown" clips to prevent mic-channel shortcuts.
+            custom_unknown = RAW_CUSTOM_DIR / "unknown"
+            if custom_unknown.exists():
+                wav_paths.extend(sorted(custom_unknown.glob("*.wav")))
             raw_clips = [
                 load_fixed_length(p, sample_rate_hz, num_samples) for p in wav_paths
             ]

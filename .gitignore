@@ -7,3 +7,7 @@ __pycache__/
 *.keras
 *.pt
 *.onnx
+
+# Local-only manual & PDF exports
+MANUAL.md
+MANUAL.pdf
