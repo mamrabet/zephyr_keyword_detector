@@ -14,7 +14,11 @@ import numpy as np
 import soundfile as sf
 import tensorflow as tf
 from tensorflow.keras import Model, layers
-from tensorflow.keras.callbacks import EarlyStopping, ModelCheckpoint
+from tensorflow.keras.callbacks import (
+    EarlyStopping,
+    ModelCheckpoint,
+    ReduceLROnPlateau,
+)
 
 from features import (
     DIRECTORY_ML_ARTIFACTS,
@@ -105,10 +109,10 @@ def build_ds_cnn(
     # DS-Block 1: (31, 16, 16) -> (31, 16, 32)
     x = ds_block(x, pointwise_filters=32, strides=1, name_prefix="ds1")
 
-    # DS-Block 2: (31, 16, 32) -> (16, 8, 32) — second downsample widens receptive field to full word.
-    x = ds_block(x, pointwise_filters=32, strides=2, name_prefix="ds2")
+    # DS-Block 2: (31, 16, 32) -> (16, 8, 64) — second downsample widens receptive field to full word.
+    x = ds_block(x, pointwise_filters=64, strides=2, name_prefix="ds2")
 
-    # DS-Block 3: (16, 8, 32) -> (16, 8, 64)
+    # DS-Block 3: (16, 8, 64) -> (16, 8, 64)
     x = ds_block(x, pointwise_filters=64, strides=1, name_prefix="ds3")
 
     # GlobalAveragePooling replaces Flatten to stay shift-invariant and avoid ~50k Dense weights.
@@ -190,9 +194,16 @@ def main() -> int:
     DIRECTORY_ML_ARTIFACTS.mkdir(parents=True, exist_ok=True)
     early_stop = EarlyStopping(
         monitor="val_loss",
-        patience=8,
+        patience=12,
         min_delta=1e-4,
         restore_best_weights=True,
+        verbose=1,
+    )
+    reduce_lr = ReduceLROnPlateau(
+        monitor="val_loss",
+        factor=0.5,
+        patience=4,
+        min_lr=1e-5,
         verbose=1,
     )
     checkpoint = ModelCheckpoint(
@@ -201,13 +212,48 @@ def main() -> int:
         save_best_only=True,
     )
 
+    # Lightweight SpecAugment on training data only (never enters exported TFLite graph).
+    def spec_augment(spec: tf.Tensor, label: tf.Tensor) -> tuple[tf.Tensor, tf.Tensor]:
+        # Random frequency mask (up to 4 Mel bins) + random time mask (up to 6 frames).
+        f_width = tf.random.uniform([], 0, 5, dtype=tf.int32)
+        f0 = tf.random.uniform([], 0, num_mel_bins - f_width, dtype=tf.int32)
+        f_mask = tf.concat(
+            [
+                tf.ones((1, f0, 1)),
+                tf.zeros((1, f_width, 1)),
+                tf.ones((1, num_mel_bins - f0 - f_width, 1)),
+            ],
+            axis=1,
+        )
+        t_len = config["dsp"]["num_frames"]
+        t_width = tf.random.uniform([], 0, 7, dtype=tf.int32)
+        t0 = tf.random.uniform([], 0, t_len - t_width, dtype=tf.int32)
+        t_mask = tf.concat(
+            [
+                tf.ones((t0, 1, 1)),
+                tf.zeros((t_width, 1, 1)),
+                tf.ones((t_len - t0 - t_width, 1, 1)),
+            ],
+            axis=0,
+        )
+        mean_val = tf.reduce_mean(spec)
+        mask = f_mask * t_mask
+        aug_spec = spec * mask + mean_val * (1.0 - mask)
+        return aug_spec, label
+
+    train_ds = (
+        tf.data.Dataset.from_tensor_slices((X_train, Y_train))
+        .shuffle(len(X_train), seed=42)
+        .map(spec_augment, num_parallel_calls=tf.data.AUTOTUNE)
+        .batch(32)
+        .prefetch(tf.data.AUTOTUNE)
+    )
+
     model.fit(
-        X_train,
-        Y_train,
+        train_ds,
         validation_data=(X_val, Y_val),
-        epochs=40,
-        batch_size=32,
-        callbacks=[early_stop, checkpoint],
+        epochs=60,
+        callbacks=[early_stop, reduce_lr, checkpoint],
     )
 
     test_loss, test_acc = model.evaluate(X_test, Y_test, verbose=0)

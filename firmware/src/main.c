@@ -1,3 +1,5 @@
+#include <string.h>
+
 #include <zephyr/kernel.h>
 #include <zephyr/debug/thread_analyzer.h>
 #include <zephyr/logging/log.h>
@@ -11,11 +13,17 @@
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF);
 
+/* 200 ms sliding-window hop (5 inferences/sec; ~68 ms compute leaves 132 ms UART margin). */
+#define KWS_CHUNK_SAMPLES   3200u
+#define KWS_AVG_WINDOW      2     /* Average probabilities over last 2 hops (400 ms) */
+#define KWS_COOLDOWN_HOPS   5     /* 5 x 200 ms = 1.0 s refractory period after trigger */
+
 /* Keep large audio/ML buffers in static BSS, never on the RTOS thread stack. */
 static int16_t pcm_buf[KWS_NUM_SAMPLES];
 static float log_mel_buf[KWS_NUM_FRAMES * KWS_NUM_MEL_BINS];
 static int8_t input_i8_buf[KWS_NUM_FRAMES * KWS_NUM_MEL_BINS];
 static float probs[KWS_NUM_CLASSES];
+static float prob_history[KWS_AVG_WINDOW][KWS_NUM_CLASSES];
 
 int main(void)
 {
@@ -43,12 +51,20 @@ int main(void)
 		return status;
 	}
 
-	LOG_INF("FRDM-MCXN947 Keyword Detector ready (arena=%zu B). Waiting for audio frames...",
+	LOG_INF("FRDM-MCXN947 Keyword Detector ready (100 ms hop, 3-frame avg, arena=%zu B).",
 		inference_arena_used_bytes());
 
+	int hist_idx = 0;
+	int cooldown = 0;
+
 	while (1) {
-		/* 1. Sleep at 0% CPU until one checksum-verified 1-second PCM clip arrives. */
-		status = audio_source_read_frame(pcm_buf, KWS_NUM_SAMPLES);
+		/* 1. Slide the 1.0 s window left by 100 ms and read the newest 100 ms chunk. */
+		memmove(pcm_buf, pcm_buf + KWS_CHUNK_SAMPLES,
+			(KWS_NUM_SAMPLES - KWS_CHUNK_SAMPLES) * sizeof(int16_t));
+
+		status = audio_source_read_frame(
+			pcm_buf + (KWS_NUM_SAMPLES - KWS_CHUNK_SAMPLES),
+			KWS_CHUNK_SAMPLES);
 		if (status != 0) {
 			printk("RESULT error=frame_err code=%d\n", status);
 			continue;
@@ -70,37 +86,55 @@ int main(void)
 			continue;
 		}
 
-		/* 4. Pick highest-probability class (argmax). */
-		int best_cls = 0;
-		for (int i = 1; i < KWS_NUM_CLASSES; i++) {
-			if (probs[i] > probs[best_cls]) {
-				best_cls = i;
+		/* 4. Rolling 3-window probability average (suppresses single-frame noise spikes). */
+		memcpy(prob_history[hist_idx], probs, sizeof(probs));
+		hist_idx = (hist_idx + 1) % KWS_AVG_WINDOW;
+
+		float avg_probs[KWS_NUM_CLASSES] = {0};
+		for (int w = 0; w < KWS_AVG_WINDOW; w++) {
+			for (int c = 0; c < KWS_NUM_CLASSES; c++) {
+				avg_probs[c] += prob_history[w][c];
 			}
 		}
 
-		/* 5. Update RGB LED only when confidence passes the threshold. */
-		if (probs[best_cls] >= KWS_CONFIDENCE_THRESHOLD) {
+		int best_cls = 0;
+		for (int c = 0; c < KWS_NUM_CLASSES; c++) {
+			avg_probs[c] /= (float)KWS_AVG_WINDOW;
+			if (avg_probs[c] > avg_probs[best_cls]) {
+				best_cls = c;
+			}
+		}
+
+		/* 5. Trigger RGB LED when smoothed command probability crosses threshold. */
+		if (cooldown > 0) {
+			cooldown--;
+		} else if (best_cls <= 3 && avg_probs[best_cls] >= KWS_CONFIDENCE_THRESHOLD) {
 			switch (best_cls) {
-			case 0: /* blue */
+			case 0:
 				led_ctrl_set(LED_COLOR_BLUE);
 				break;
-			case 1: /* green */
+			case 1:
 				led_ctrl_set(LED_COLOR_GREEN);
 				break;
-			case 2: /* red */
+			case 2:
 				led_ctrl_set(LED_COLOR_RED);
 				break;
-			case 3: /* off */
+			case 3:
 				led_ctrl_set(LED_COLOR_OFF);
 				break;
-			default: /* unknown / silence: keep current LED state */
+			default:
 				break;
 			}
+			printk("TRIGGER class=%s avg_conf=%.3f\n",
+			       kws_class_names[best_cls], (double)avg_probs[best_cls]);
+			/* Clear history so the trailing tail of the same word cannot double-trigger. */
+			memset(prob_history, 0, sizeof(prob_history));
+			cooldown = KWS_COOLDOWN_HOPS;
 		}
 
-		/* 6. Send synchronous RESULT line back to ml/host/stream_audio.py. */
-		printk("RESULT class=%s conf=%.3f dsp_us=%u inf_us=%u\n",
-		       kws_class_names[best_cls], (double)probs[best_cls],
+		/* 6. Emit live smoothed RESULT every 100 ms for host monitoring. */
+		printk("RESULT class=%s avg_conf=%.3f dsp_us=%u inf_us=%u\n",
+		       kws_class_names[best_cls], (double)avg_probs[best_cls],
 		       dsp_us, inf_us);
 	}
 

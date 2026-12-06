@@ -1,5 +1,6 @@
 import json
 import random
+import shutil
 import sys
 import tarfile
 from pathlib import Path
@@ -15,14 +16,15 @@ DOWNLOAD_DIR = PARENT_ML_FOLDER / "data" / "speech_commands"
 PROCESSED_DIR = PARENT_ML_FOLDER / "data" / "processed"
 URL = "http://download.tensorflow.org/data/speech_commands_v0.02.tar.gz"
 DESTINATION = DOWNLOAD_DIR / "speech_commands.tar.gz"
-UNKNOWN_WORDS = ["yes", "no", "up", "down", "left", "right", "stop", "go", "on", "cat"]
+# Exclude "left"/"right" (phonetically very close to "red") so unknown doesn't steal "red".
+UNKNOWN_WORDS = ["yes", "no", "up", "down", "stop", "go", "on", "cat"]
 SELECTED_KEYWORDS = [*UNKNOWN_WORDS, "off", "_background_noise_"]
 
 BACKGROUND_NOISE_DIR = DOWNLOAD_DIR / "_background_noise_"
 JSON_PATH = PARENT_ML_FOLDER / "config.json"
 
-TARGET_TRAIN_PER_CLASS = 300
-MAX_PUBLIC_CLIPS = 380  # ~300 train + 40 val + 40 test for large public classes
+TARGET_TRAIN_PER_CLASS = 500
+MAX_PUBLIC_CLIPS = 380  # ~266 raw train (augmented to 500) + 57 val + 57 test
 
 random.seed(42)
 
@@ -104,9 +106,7 @@ def generate_silence_clips(
     total_count: int,
 ) -> list[np.ndarray]:
     """Combine custom room silence with scaled 1-second slices of background noise."""
-    clips = [
-        load_fixed_length(p, target_sr, num_samples) for p in custom_silence_paths
-    ]
+    clips = [load_fixed_length(p, target_sr, num_samples) for p in custom_silence_paths]
     while len(clips) < total_count:
         if random.random() < 0.10:
             # Include a small fraction of near-zero digital silence.
@@ -143,8 +143,15 @@ def main() -> int:
     download_and_extract_speech_commands(DOWNLOAD_DIR)
     noise_clips = load_noise_clips(BACKGROUND_NOISE_DIR, sample_rate_hz)
     if not noise_clips:
-        print(f"Error: no background noise WAVs found in {BACKGROUND_NOISE_DIR}", file=sys.stderr)
+        print(
+            f"Error: no background noise WAVs found in {BACKGROUND_NOISE_DIR}",
+            file=sys.stderr,
+        )
         return 1
+
+    # Clear previous processed splits so stale files from older configs never leak in.
+    if PROCESSED_DIR.exists():
+        shutil.rmtree(PROCESSED_DIR)
 
     summary: dict[str, dict[str, int]] = {}
 
@@ -153,9 +160,14 @@ def main() -> int:
         if cls in ("blue", "green", "red"):
             wav_paths = sorted((RAW_CUSTOM_DIR / cls).glob("*.wav"))
             if len(wav_paths) < 10:
-                print(f"Error: expected >=10 recordings in {RAW_CUSTOM_DIR / cls}, found {len(wav_paths)}", file=sys.stderr)
+                print(
+                    f"Error: expected >=10 recordings in {RAW_CUSTOM_DIR / cls}, found {len(wav_paths)}",
+                    file=sys.stderr,
+                )
                 return 1
-            raw_clips = [load_fixed_length(p, sample_rate_hz, num_samples) for p in wav_paths]
+            raw_clips = [
+                load_fixed_length(p, sample_rate_hz, num_samples) for p in wav_paths
+            ]
         elif cls == "off":
             wav_paths = sorted((DOWNLOAD_DIR / "off").glob("*.wav"))
             random.shuffle(wav_paths)
@@ -170,18 +182,26 @@ def main() -> int:
                 word_paths = sorted((DOWNLOAD_DIR / word).glob("*.wav"))
                 random.shuffle(word_paths)
                 wav_paths.extend(word_paths[:per_word])
-            raw_clips = [load_fixed_length(p, sample_rate_hz, num_samples) for p in wav_paths]
+            raw_clips = [
+                load_fixed_length(p, sample_rate_hz, num_samples) for p in wav_paths
+            ]
         elif cls == "silence":
             custom_silence = sorted((RAW_CUSTOM_DIR / "silence").glob("*.wav"))
             raw_clips = generate_silence_clips(
-                custom_silence, noise_clips, sample_rate_hz, num_samples, MAX_PUBLIC_CLIPS
+                custom_silence,
+                noise_clips,
+                sample_rate_hz,
+                num_samples,
+                MAX_PUBLIC_CLIPS,
             )
         else:
             print(f"Warning: unhandled class '{cls}', skipping.", file=sys.stderr)
             continue
 
         # 2. Split raw clips FIRST (70% train / 15% val / 15% test) to prevent data leakage.
-        train_raw, temp_raw = train_test_split(raw_clips, test_size=0.30, random_state=42)
+        train_raw, temp_raw = train_test_split(
+            raw_clips, test_size=0.30, random_state=42
+        )
         val_raw, test_raw = train_test_split(temp_raw, test_size=0.50, random_state=42)
 
         # 3. Save val and test splits completely unaugmented for honest evaluation.
@@ -199,7 +219,9 @@ def main() -> int:
             extra_needed = max(0, TARGET_TRAIN_PER_CLASS - len(train_clips))
             if extra_needed > 0:
                 train_clips.extend(
-                    generate_silence_clips([], noise_clips, sample_rate_hz, num_samples, extra_needed)
+                    generate_silence_clips(
+                        [], noise_clips, sample_rate_hz, num_samples, extra_needed
+                    )
                 )
 
         save_clips(train_clips, PROCESSED_DIR / "train" / cls, cls, sample_rate_hz)

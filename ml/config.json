@@ -22,6 +22,6 @@
     "silence"
   ],
   "inference": {
-    "confidence_threshold": 0.75
+    "confidence_threshold": 0.55
   }
 }

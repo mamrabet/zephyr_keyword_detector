@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Push-to-Talk PC microphone (or WAV file) streamer to FRDM-MCXN947 over USB serial.
+"""PC microphone (Push-to-Talk or Continuous Hands-Free) / WAV streamer to FRDM-MCXN947.
 
 Examples:
+    python ml/host/stream_audio.py --port COM5 --continuous
     python ml/host/stream_audio.py --port COM5
     python ml/host/stream_audio.py --port COM5 --file ml/data/processed/test/red/red_0000.wav
 """
 
 import argparse
 import json
+import queue
 import struct
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +25,9 @@ JSON_PATH = PARENT_ML_FOLDER / "config.json"
 
 SYNC_BYTES = b"\xaa\x55"
 DEFAULT_BAUD = 921600
+CHUNK_SAMPLES = (
+    3200  # 200 ms @ 16 kHz (matches KWS_CHUNK_SAMPLES in firmware/src/main.c).
+)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -39,6 +45,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help="Optional .wav file to stream once",
+    )
+    parser.add_argument(
+        "-c",
+        "--continuous",
+        action="store_true",
+        help="Stream 200 ms chunks continuously (hands-free sliding-window mode)",
     )
     return parser.parse_args(argv)
 
@@ -83,6 +95,61 @@ def send_and_wait_result(ser: serial.Serial, pcm_int16: np.ndarray) -> None:
             return
 
 
+def run_continuous_mode(
+    ser: serial.Serial, sample_rate_hz: int, chunk_samples: int
+) -> None:
+    """Stream 200 ms microphone chunks continuously while printing live board responses."""
+    audio_q: queue.Queue[np.ndarray] = queue.Queue(maxsize=8)
+    stop_event = threading.Event()
+
+    def audio_callback(indata: np.ndarray, frames: int, time_info, status) -> None:
+        if status:
+            print(f"[AUDIO] {status}", file=sys.stderr)
+        try:
+            # Copy out of PortAudio's reused buffer; drop oldest if queue ever backs up.
+            audio_q.put_nowait(indata.copy().squeeze())
+        except queue.Full:
+            pass
+
+    def serial_reader() -> None:
+        while not stop_event.is_set():
+            raw_line = ser.readline()
+            if not raw_line:
+                continue
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            if "TRIGGER" in line:
+                print(f"\n>>> [BOARD] {line} <<<")
+            else:
+                print(f"[BOARD] {line}")
+
+    ser.reset_input_buffer()
+    rx_thread = threading.Thread(target=serial_reader, daemon=True)
+    rx_thread.start()
+
+    print(
+        "Hands-free continuous mode active! Speak 'blue', 'green', 'red', or 'off' "
+        "(press Ctrl+C to stop)."
+    )
+    try:
+        with sd.InputStream(
+            samplerate=sample_rate_hz,
+            channels=1,
+            dtype="int16",
+            blocksize=chunk_samples,
+            callback=audio_callback,
+        ):
+            while not stop_event.is_set():
+                chunk = audio_q.get()
+                ser.write(pack_audio_frame(chunk))
+    except KeyboardInterrupt:
+        print("\nStopping continuous stream...")
+    finally:
+        stop_event.set()
+        rx_thread.join(timeout=1.0)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Connect to FRDM-MCXN947, stream framed PCM clips, and print board RESULT lines."""
     args = parse_args(argv)
@@ -92,8 +159,12 @@ def main(argv: list[str] | None = None) -> int:
     sample_rate_hz = config["audio"]["sample_rate_hz"]
     num_samples = config["audio"]["num_samples"]
 
-    with serial.Serial(args.port, args.baud, timeout=3.0) as ser:
+    with serial.Serial(args.port, args.baud, timeout=1.0) as ser:
         print(f"Connected to {args.port} at {args.baud} baud.")
+
+        if args.continuous:
+            run_continuous_mode(ser, sample_rate_hz, CHUNK_SAMPLES)
+            return 0
 
         if args.file is not None:
             pcm, sr = sf.read(args.file, dtype="int16")
@@ -113,7 +184,9 @@ def main(argv: list[str] | None = None) -> int:
 
         print("Push-to-Talk ready! Press Enter to record 1.0 s (or type 'q' to quit).")
         while True:
-            cmd = input("\nPress Enter, then say 'blue' / 'green' / 'red' / 'off' (q to quit): ")
+            cmd = input(
+                "\nPress Enter, then say 'blue' / 'green' / 'red' / 'off' (q to quit): "
+            )
             if cmd.strip().lower() == "q":
                 break
             print("Recording 1.0 s...")

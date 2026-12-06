@@ -12,7 +12,7 @@ LOG_MODULE_REGISTER(audio_source, LOG_LEVEL_INF);
 
 #define KWS_SYNC_BYTE_0  0xAAu
 #define KWS_SYNC_BYTE_1  0x55u
-#define RX_RING_BUF_SIZE 4096u
+#define RX_RING_BUF_SIZE 8192u
 
 /* Reuse the board's primary console UART (flexcomm4_lpuart4 wired to MCU-Link VCom). */
 static const struct device *const uart_dev = DEVICE_DT_GET(DT_CHOSEN(zephyr_console));
