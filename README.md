@@ -77,6 +77,7 @@ keyword-detector/
     ├── scripts/
     │   ├── 01_record_words.py         # Custom 16 kHz voice recorder CLI
     │   ├── 02_prepare_dataset.py      # Speech Commands download + leakage-free split/augment
+    │   ├── 02b_enrich_dataset.py      # Multi-voice edge-tts + MLCommons MSWC streaming enrichment
     │   ├── features.py                # Pure NumPy Log-Mel extractor (matches C CMSIS-DSP)
     │   ├── 04_train_tf.py             # Keras DS-CNN + SpecAugment + INT8 TFLite export
     │   ├── 05_train_torch.py          # PyTorch DS-CNN + ONNX -> INT8 TFLite export
@@ -89,17 +90,32 @@ keyword-detector/
 
 ## Quickstart
 
-### 1. Train, Compile for Neutron NPU & Export C Headers
+### 1. Record Custom Voice Samples & Enrich Dataset
 ```powershell
 . C:\venvs\kws-ml\Scripts\Activate.ps1
 
+# Record your own voice (vary speed, volume, and mic distance):
+python ml\scripts\01_record_words.py --word blue --count 40
+python ml\scripts\01_record_words.py --word green --count 40
+python ml\scripts\01_record_words.py --word red --count 80       # Short 1-syllable word: extra takes greatly boost live accuracy!
+python ml\scripts\01_record_words.py --word unknown --count 30   # Random words on the same mic prevent mic-channel shortcuts
+python ml\scripts\01_record_words.py --word silence --count 10   # Quiet room background
+
+# Enrich with multi-voice neural TTS (edge-tts) + real human speakers (MLCommons MSWC):
+python ml\scripts\02b_enrich_dataset.py
+```
+
+> **Tip for `"red"` accuracy:** Because `"red"` is a very short (~250 ms) 1-syllable word inside a 1.0 s window, recording ~80 natural takes of `"red"` (paired with the 10 Hz `100 ms` NPU hop) makes live detection noticeably more reliable.
+
+### 2. Prepare Dataset, Train, Compile for Neutron NPU & Export C Headers
+```powershell
 python ml\scripts\02_prepare_dataset.py
 python ml\scripts\04_train_tf.py
 C:\NXP\eIQ_Neutron_SDK\bin\neutron-compiler.exe --input ml\artifacts\kws_tf_int8.tflite --output ml\artifacts\kws_tf_npu.tflite --target mcxn94x
 python ml\scripts\06_benchmark_export.py
 ```
 
-### 2. Build & Flash Firmware (Zephyr)
+### 3. Build & Flash Firmware (Zephyr)
 ```powershell
 . "$HOME\.zinstaller\.venv\Scripts\Activate.ps1"
 $env:PATH = "C:\nxp\LinkServer_26.5.59;" + $env:PATH
@@ -110,11 +126,11 @@ west flash -d C:\zephyr_builds\kws
 ```
 *(Toggle `CONFIG_TFLM_NXP_NEUTRON=y` in `firmware/prj.conf` to switch between **eIQ Neutron NPU** and **Cortex-M33 CMSIS-NN CPU**.)*
 
-### 3. Run Live Hands-Free Voice Control (PC → FRDM-MCXN947)
+### 4. Run Live Hands-Free Voice Control (PC → FRDM-MCXN947)
 ```powershell
 . C:\venvs\kws-ml\Scripts\Activate.ps1
 
-# Hands-free continuous sliding-window mode (200 ms hop):
+# Hands-free continuous sliding-window mode (100 ms hop @ 10 Hz):
 python ml\host\stream_audio.py --port COMx --continuous
 
 # Single .wav file test:
