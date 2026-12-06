@@ -104,6 +104,6 @@ python ml\host\stream_audio.py --port COMx
 - [x] **Phase 3:** On-MCU CMSIS-DSP feature extractor & Python-vs-C parity check (`1.7e-5`)
 - [x] **Phase 4:** TFLite Micro + CMSIS-NN on-chip inference & RAM/latency benchmark (`38.2 ms`)
 - [x] **Phase 5:** Live Push-to-Talk USB serial streaming & RGB LED control
-- [ ] **Bonus A:** Continuous hands-free sliding-window streaming with majority-vote smoothing
+- [x] **Bonus A:** Continuous hands-free sliding-window streaming with majority-vote smoothing
 - [ ] **Bonus B:** NXP eIQ Neutron NPU acceleration & CPU vs. NPU benchmark
 - [ ] **Bonus C:** Hardware I2S/PDM MEMS microphone drop-in (`audio_source.c` swap)
